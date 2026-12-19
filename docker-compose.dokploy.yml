@@ -1,0 +1,56 @@
+# Deploys this fork on Dokploy, built from source (Compose service, GitHub provider,
+# Compose Path ./docker-compose.dokploy.yml). Differs from docker-compose.yml in four ways:
+#   - services are named opengym-*, so web never resolves another stack's `api` on dokploy-network
+#   - data lives in the named volume opengym-data, not in ./data inside the cloned code folder
+#   - no published ports: Traefik reaches opengym-web on port 80 through the domain set in Dokploy
+#   - the mcp container always runs (no compose profile needed)
+# Set RP_ID, ORIGIN and the rest in Dokploy's Environment tab; it writes them to .env here.
+# REAL_IP_FROM is the dokploy-network subnet Traefik connects from (10.0.1.0/24 on our VPS).
+
+services:
+  opengym-api:
+    build:
+      context: ./api
+      target: default
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - TRUST_PROXY=1
+    volumes:
+      - opengym-data:/data
+
+  opengym-web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - opengym-api
+    environment:
+      - NGINX_PORT=80
+      - BACKEND=opengym-api
+      - PORT=3000
+      - RESOLVER=127.0.0.11
+      - MEDIA_UPLOAD_MAX=112m
+      - MCP_BACKEND=opengym-mcp
+      - MCP_PORT=3100
+      - REAL_IP_FROM=${REAL_IP_FROM:-}
+      - BASE_PATH=${BASE_PATH:-}
+
+  opengym-mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - opengym-api
+    environment:
+      - MCP_PORT=3100
+      - OPENGYM_API_URL=http://opengym-api:3000
+      - ORIGIN=${ORIGIN:?set ORIGIN in Dokploy's Environment tab}
+      - BASE_PATH=${BASE_PATH:-}
+
+volumes:
+  opengym-data:
